@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react'
 import { MONTH_NAMES, card, yakuOf, type Kind } from '@/lib/koikoi/cards'
 import {
   TOTAL_MONTHS,
+  advance,
   chooseField,
   cpuChooseCard,
   cpuChooseField,
   cpuDecideKoikoi,
   decideKoikoi,
+  isAutoPhase,
   matchesOf,
   newGame,
   nextRound,
@@ -19,31 +21,21 @@ import {
 } from '@/lib/koikoi/game'
 
 const LEVEL_LABELS: Record<Level, string> = { easy: '弱い', normal: '普通', hard: '強い' }
-const CPU_DELAY_MS = 700
+/** CPU が札を選ぶまでの間 */
+const CPU_DELAY_MS = 1200
+/** 出した札・めくった札と取る札を見せておく時間 */
+const REVEAL_MS = 1650
+/** 山札をめくる前の間 */
+const DRAW_MS = 1050
 
 const KIND_ORDER: Kind[] = ['hikari', 'tane', 'tan', 'kasu']
 const KIND_LABELS: Record<Kind, string> = { hikari: '光', tane: 'タネ', tan: '短冊', kasu: 'カス' }
 
-/** 月ごとの地の色と絵柄の色 */
-const MONTH_COLORS: Record<number, { face: string; ink: string }> = {
-  1: { face: '#f4ecd8', ink: '#2f5d3a' },
-  2: { face: '#f6ebe4', ink: '#c0395a' },
-  3: { face: '#f9eaee', ink: '#d9718c' },
-  4: { face: '#f1ecf5', ink: '#7b5ba6' },
-  5: { face: '#eceff7', ink: '#3b4f9a' },
-  6: { face: '#f8eced', ink: '#b3263b' },
-  7: { face: '#f6ebe6', ink: '#9c3b4a' },
-  8: { face: '#efe8d6', ink: '#7d6a3f' },
-  9: { face: '#f8f1dc', ink: '#b8860b' },
-  10: { face: '#f8ece2', ink: '#c8462a' },
-  11: { face: '#e9eee6', ink: '#476b3f' },
-  12: { face: '#efeaf2', ink: '#6b4f7d' },
-}
-
-/** 赤短に書かれている文字 */
-const AKATAN_TEXT: Record<number, string> = { 1: 'あのよろし', 2: 'あのよろし', 3: 'みよしの' }
-
 const MAT_TEXT = '#f6e7c8'
+const CARD_RATIO = '240 / 381'
+
+/** 札の画像。昭和前期の八八花札（パブリックドメイン）を切り出し、明るく補正したもの */
+const cardImage = (id: number) => `/koikoi/cards/${String(card(id).month).padStart(2, '0')}-${id % 4}.webp`
 
 type CardProps = {
   id?: number
@@ -55,83 +47,25 @@ type CardProps = {
   onHover?: (hovering: boolean) => void
 }
 
-/** 札の中央に描く印（光の丸、短冊、タネの絵柄名） */
-function Emblem({ id, small }: { id: number; small: boolean }) {
-  const c = card(id)
-  const { ink } = MONTH_COLORS[c.month]
-  if (c.kind === 'hikari') {
-    const size = small ? '0.85rem' : '1.45rem'
-    return (
-      <span
-        className="flex items-center justify-center rounded-full"
-        style={{ width: size, height: size, backgroundColor: '#c0392b', color: '#fff8ee', fontSize: small ? '9px' : '14px', fontWeight: 700 }}
-      >
-        光
-      </span>
-    )
-  }
-  if (c.kind === 'tan') {
-    const blue = c.tags.includes('aotan')
-    return (
-      <span
-        className="flex items-center justify-center"
-        style={{
-          width: small ? '0.45rem' : '0.8rem',
-          height: small ? '1.6rem' : '2.7rem',
-          backgroundColor: blue ? '#1f4fa0' : '#c0392b',
-          color: '#1a1410',
-          fontSize: small ? '0' : '8px',
-          writingMode: 'vertical-rl',
-          lineHeight: 1,
-          boxShadow: '0 0 0 1px rgba(0,0,0,0.25)',
-        }}
-      >
-        {AKATAN_TEXT[c.month] ?? ''}
-      </span>
-    )
-  }
-  if (c.kind === 'tane') {
-    return (
-      <span
-        className="flex items-center justify-center"
-        style={{
-          border: `1.5px solid ${ink}`,
-          color: ink,
-          padding: small ? '0 1px' : '1px 3px',
-          fontSize: small ? '8px' : '12px',
-          fontWeight: 700,
-          lineHeight: 1.2,
-          backgroundColor: 'rgba(255,255,255,0.6)',
-          writingMode: c.label.length > 2 ? 'vertical-rl' : undefined,
-        }}
-      >
-        {c.label}
-      </span>
-    )
-  }
-  return null
-}
-
 function HanafudaCard({ id, small = false, faceDown, highlight, dim, onClick, onHover }: CardProps) {
-  const width = small ? '1.75rem' : '3.1rem'
   const base: React.CSSProperties = {
-    width,
-    aspectRatio: '2 / 3',
+    width: small ? '2.1rem' : '3.4rem',
+    aspectRatio: CARD_RATIO,
     flexShrink: 0,
-    padding: small ? '1.5px' : '2.5px',
-    backgroundColor: '#1b1714',
     borderRadius: small ? '2px' : '3px',
-    boxShadow: '0 2px 3px rgba(0, 0, 0, 0.45)',
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.5)',
+    overflow: 'hidden',
+    backgroundColor: '#1b1714',
   }
   if (faceDown || id === undefined) {
     return (
-      <div style={base}>
-        <div className="w-full h-full" style={{ backgroundColor: '#1b1714', border: '1px solid #8e1b1b', borderRadius: '2px' }} />
+      <div style={{ ...base, padding: small ? '2px' : '3px' }}>
+        <div className="w-full h-full" style={{ border: '1px solid #8e1b1b', borderRadius: '2px' }} />
       </div>
     )
   }
   const c = card(id)
-  const { face, ink } = MONTH_COLORS[c.month]
+  const name = `${c.month}月 ${MONTH_NAMES[c.month]}に${c.label}`
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag
@@ -139,34 +73,21 @@ function HanafudaCard({ id, small = false, faceDown, highlight, dim, onClick, on
       onClick={onClick}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      title={`${c.month}月 ${MONTH_NAMES[c.month]}に${c.label}`}
+      title={name}
       style={{
         ...base,
+        display: 'block',
+        padding: 0,
         outline: highlight ? '3px solid #f2c94c' : 'none',
-        transform: highlight ? 'translateY(-3px)' : undefined,
+        outlineOffset: '1px',
+        transform: highlight ? 'translateY(-4px)' : undefined,
         opacity: dim ? 0.5 : 1,
         cursor: onClick ? 'pointer' : 'default',
         transition: 'transform 0.1s',
       }}
     >
-      <div
-        className="w-full h-full flex flex-col items-center justify-between"
-        style={{
-          background: `linear-gradient(170deg, ${face} 0%, #fffaf0 45%, ${face} 100%)`,
-          borderRadius: '2px',
-          padding: small ? '1px 0' : '3px 0 2px',
-        }}
-      >
-        <span style={{ color: ink, fontSize: small ? '9px' : '15px', fontWeight: 700, lineHeight: 1.05, writingMode: 'vertical-rl' }}>
-          {MONTH_NAMES[c.month]}
-        </span>
-        <Emblem id={id} small={small} />
-        {!small && (
-          <span style={{ fontSize: '8px', color: '#5a4630', lineHeight: 1 }}>
-            {c.kind === 'kasu' ? 'カス' : c.kind === 'tan' ? c.label : c.kind === 'hikari' ? c.label : ''}
-          </span>
-        )}
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element -- 静的書き出しなので next/image の最適化は使わない */}
+      <img src={cardImage(id)} alt={name} draggable={false} className="block w-full h-full" style={{ objectFit: 'cover' }} />
     </Tag>
   )
 }
@@ -183,15 +104,18 @@ function CapturedPile({ ids, title }: { ids: number[]; title: string }) {
           </span>
         ))}
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-2 min-h-[2.8rem]">
+      <div className="flex flex-wrap gap-x-4 gap-y-2 min-h-[3.4rem]">
         {KIND_ORDER.map((k) => {
           const group = ids.filter((id) => card(id).kind === k)
           if (group.length === 0) return null
           return (
             <div key={k} className="flex items-end">
-              <div className="flex" style={{ gap: '1px' }}>
-                {group.map((id) => (
-                  <HanafudaCard key={id} id={id} small />
+              {/* 取り札は少しずつ重ねて並べる */}
+              <div className="flex">
+                {group.map((id, i) => (
+                  <div key={id} style={{ marginLeft: i === 0 ? 0 : '-1.05rem' }}>
+                    <HanafudaCard id={id} small />
+                  </div>
                 ))}
               </div>
               <span className="ml-1" style={{ fontSize: '10px', color: MAT_TEXT, opacity: 0.75 }}>
@@ -215,6 +139,16 @@ export default function KoikoiGame() {
   useEffect(() => {
     setState(newGame())
   }, [])
+
+  // 札を見せる・取る・山札をめくる段階は、間を空けて 1 つずつ自動で進める（両者共通）
+  useEffect(() => {
+    if (!state || !isAutoPhase(state)) return
+    const timer = setTimeout(
+      () => setState((s) => (s === state ? advance(s) : s)),
+      state.phase.kind === 'reveal' ? REVEAL_MS : DRAW_MS,
+    )
+    return () => clearTimeout(timer)
+  }, [state])
 
   // CPU の手番
   useEffect(() => {
@@ -252,6 +186,22 @@ export default function KoikoiGame() {
   const myTurn = state.turn === 0
   const canPlay = myTurn && phase.kind === 'play'
   const choosing = myTurn && phase.kind === 'chooseField' ? phase : null
+  const actor = playerName(state.turn)
+  // 場の横に見せる札（出した札・めくった札）と、取る札の候補
+  const shown = phase.kind === 'reveal' || phase.kind === 'chooseField' ? phase : null
+  const marked = new Set(phase.kind === 'reveal' ? phase.taken : phase.kind === 'chooseField' ? phase.options : [])
+  const cardLabel = (id: number) => `${MONTH_NAMES[card(id).month]}に${card(id).label}`
+  let stepMessage = ''
+  if (phase.kind === 'draw') stepMessage = `${actor}が山札をめくります`
+  else if (phase.kind === 'reveal') {
+    const what = phase.stage === 'hand' ? `${actor}が出した札` : '山札からめくった札'
+    stepMessage =
+      phase.taken.length > 0
+        ? `${what}「${cardLabel(phase.played)}」で ${phase.taken.map(cardLabel).join('、')} を取ります`
+        : `${what}「${cardLabel(phase.played)}」は合う札がないので場に置きます`
+  } else if (phase.kind === 'chooseField') {
+    stepMessage = myTurn ? '同じ月の札が2枚あります。取る札を選んでください' : 'CPU が取る札を選んでいます'
+  }
 
   const onHandCard = (id: number) => {
     if (!canPlay) return
@@ -270,6 +220,7 @@ export default function KoikoiGame() {
   } else if (phase.kind === 'roundEnd') status = `${state.month}月目の結果`
   else if (!myTurn) status = 'CPU の番'
   else if (phase.kind === 'chooseField') status = '取る札を場から選んでください'
+  else if (phase.kind === 'reveal' || phase.kind === 'draw') status = 'あなたの番'
   else if (phase.kind === 'koikoi') status = '役ができました'
   else status = 'あなたの番。手札から一枚選んでください'
 
@@ -339,20 +290,23 @@ export default function KoikoiGame() {
         </div>
 
         {/* 場 */}
-        <div className="py-3" style={{ borderTop: '1px solid rgba(246,231,200,0.25)', borderBottom: '1px solid rgba(246,231,200,0.25)' }}>
-          {choosing && (
-            <div className="mb-2 flex items-center gap-2" style={{ fontSize: '12px', color: '#f2c94c' }}>
-              {choosing.stage === 'draw' ? '山札からめくった札' : '出した札'}
-              <HanafudaCard id={choosing.played} small />
-              と合わせる札を選んでください
-            </div>
-          )}
-          <div className="flex items-start gap-4">
+        <div className="py-3 space-y-2" style={{ borderTop: '1px solid rgba(246,231,200,0.25)', borderBottom: '1px solid rgba(246,231,200,0.25)' }}>
+          <div style={{ fontSize: '12px', color: '#f2c94c', minHeight: '1.4em' }}>{stepMessage}</div>
+          <div className="flex items-start gap-3">
             <div className="flex flex-col items-center gap-1 shrink-0">
-              <HanafudaCard faceDown />
+              <HanafudaCard faceDown highlight={phase.kind === 'draw'} />
               <span style={{ fontSize: '11px', opacity: 0.8 }}>山　{state.deck.length}</span>
             </div>
-            <div className="flex flex-wrap gap-2 min-h-[4.7rem]">
+            {/* 出した札・めくった札を置く場所 */}
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              {shown ? (
+                <HanafudaCard id={shown.played} highlight />
+              ) : (
+                <div style={{ width: '3.4rem', aspectRatio: '240 / 381', border: '1px dashed rgba(246,231,200,0.35)', borderRadius: '3px' }} />
+              )}
+              <span style={{ fontSize: '11px', opacity: 0.8 }}>{shown ? (shown.stage === 'hand' ? '出した札' : 'めくった札') : '　'}</span>
+            </div>
+            <div className="flex flex-wrap gap-2 min-h-[5.5rem] pl-3" style={{ borderLeft: '1px dashed rgba(246,231,200,0.25)' }}>
               {state.field.map((id) => {
                 const selectable = !!choosing && choosing.options.includes(id)
                 const hovered = canPlay && hoverMonth === card(id).month
@@ -360,8 +314,8 @@ export default function KoikoiGame() {
                   <HanafudaCard
                     key={id}
                     id={id}
-                    highlight={selectable || hovered}
-                    dim={!!choosing && !selectable}
+                    highlight={marked.has(id) || hovered}
+                    dim={shown !== null && !marked.has(id)}
                     onClick={selectable ? () => onFieldCard(id) : undefined}
                   />
                 )

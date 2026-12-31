@@ -17,6 +17,9 @@ export type RoundResult = {
 export type Phase =
   | { kind: 'play' } // 手札から出す札を選ぶ
   | { kind: 'chooseField'; stage: 'hand' | 'draw'; played: number; options: number[] } // 同じ月の札が 2 枚あるとき取る札を選ぶ
+  // 出した札（またはめくった札）と、それで取る札を見せている途中。advance で実際に取る
+  | { kind: 'reveal'; stage: 'hand' | 'draw'; played: number; taken: number[] }
+  | { kind: 'draw' } // 山札をめくる前。advance でめくる
   | { kind: 'koikoi' } // 役ができた。こいこいか勝負か
   | { kind: 'roundEnd'; result: RoundResult }
   | { kind: 'gameEnd' }
@@ -130,16 +133,19 @@ export function nextRound(state: State): State {
   return startRound(state.month + 1, winner ?? state.dealer, state.scores, state.history)
 }
 
-/** 出した札（または山札からめくった札）で場札を取る。target は 2 枚から選ぶときのみ */
-function resolveCapture(state: State, played: number, target: number | null): State {
+/** 出した札（またはめくった札）で取る場札。2 枚から選ぶときは target を使う */
+function takenBy(field: readonly number[], played: number, target: number | null): number[] {
+  const matches = matchesOf(field, played)
+  if (matches.length === 2) return [target ?? matches[0]]
+  return matches // 0 枚、1 枚、または 3 枚すべて
+}
+
+/** reveal で見せていた札を実際に取る（取れなければ場に置く） */
+function resolveCapture(state: State, played: number, taken: number[]): State {
   const p = state.turn
-  const matches = matchesOf(state.field, played)
-  let taken: number[]
-  if (matches.length === 0) {
+  if (taken.length === 0) {
     return { ...state, field: [...state.field, played], log: [...state.log, `${playerName(p)}: ${cardName(played)}を場に出した`] }
   }
-  if (matches.length === 2) taken = [target ?? matches[0]]
-  else taken = matches // 1 枚、または 3 枚すべて
   const field = state.field.filter((f) => !taken.includes(f))
   const captured: [number[], number[]] = [state.captured[0], state.captured[1]]
   captured[p] = [...captured[p], played, ...taken]
@@ -151,7 +157,7 @@ function resolveCapture(state: State, played: number, target: number | null): St
   }
 }
 
-/** 手番のプレイヤーが手札から 1 枚出す */
+/** 手番のプレイヤーが手札から 1 枚出す。target は場に同じ月が 2 枚あるときに取る札 */
 export function playFromHand(state: State, id: number, target: number | null = null): State {
   if (state.phase.kind !== 'play') return state
   const p = state.turn
@@ -162,28 +168,35 @@ export function playFromHand(state: State, id: number, target: number | null = n
   if (matches.length === 2 && target === null) {
     return { ...s, phase: { kind: 'chooseField', stage: 'hand', played: id, options: matches } }
   }
-  return drawStep(resolveCapture(s, id, target))
+  return { ...s, phase: { kind: 'reveal', stage: 'hand', played: id, taken: takenBy(s.field, id, target) } }
 }
 
 /** 2 枚の候補から取る札を選ぶ */
 export function chooseField(state: State, target: number): State {
   const ph = state.phase
   if (ph.kind !== 'chooseField' || !ph.options.includes(target)) return state
-  const s = resolveCapture({ ...state, phase: { kind: 'play' } }, ph.played, target)
-  return ph.stage === 'hand' ? drawStep(s) : afterTurn(s)
+  return { ...state, phase: { kind: 'reveal', stage: ph.stage, played: ph.played, taken: [target] } }
 }
 
-/** 山札から 1 枚めくる */
-function drawStep(state: State): State {
-  const [top, ...deck] = state.deck
-  const s = { ...state, deck, phase: { kind: 'play' } as Phase }
-  const matches = matchesOf(s.field, top)
-  if (matches.length === 2) {
-    return { ...s, log: [...s.log, `${playerName(s.turn)}: 山札から${cardName(top)}をめくった`], phase: { kind: 'chooseField', stage: 'draw', played: top, options: matches } }
+/** 自動で進む段階（reveal → 取る → draw → めくる）を 1 つ進める */
+export function advance(state: State): State {
+  const ph = state.phase
+  if (ph.kind === 'reveal') {
+    const s = resolveCapture({ ...state, phase: { kind: 'play' } }, ph.played, ph.taken)
+    return ph.stage === 'hand' ? { ...s, phase: { kind: 'draw' } } : afterTurn(s)
   }
-  const drawn = { ...s, log: [...s.log, `${playerName(s.turn)}: 山札から${cardName(top)}をめくった`] }
-  return afterTurn(resolveCapture(drawn, top, null))
+  if (ph.kind === 'draw') {
+    const [top, ...deck] = state.deck
+    const s: State = { ...state, deck, log: [...state.log, `${playerName(state.turn)}: 山札から${cardName(top)}をめくった`] }
+    const matches = matchesOf(s.field, top)
+    if (matches.length === 2) return { ...s, phase: { kind: 'chooseField', stage: 'draw', played: top, options: matches } }
+    return { ...s, phase: { kind: 'reveal', stage: 'draw', played: top, taken: matches } }
+  }
+  return state
 }
+
+/** 自動で進む段階か（UI はこれが true の間、間を空けて advance を呼ぶ） */
+export const isAutoPhase = (state: State) => state.phase.kind === 'reveal' || state.phase.kind === 'draw'
 
 /** 手番の終わり。新しい役ができたら判断を求める */
 function afterTurn(state: State): State {
@@ -247,7 +260,7 @@ const ROLLOUTS = 200
 function determinize(state: State, me: PlayerId): State {
   const opp = other(me)
   const known = new Set([...state.hands[me], ...state.field, ...state.captured[0], ...state.captured[1]])
-  if (state.phase.kind === 'chooseField') known.add(state.phase.played)
+  if (state.phase.kind === 'chooseField' || state.phase.kind === 'reveal') known.add(state.phase.played)
   const unseen = shuffle(Array.from({ length: 48 }, (_, i) => i).filter((i) => !known.has(i)))
   const hands: [number[], number[]] = [state.hands[0], state.hands[1]]
   const k = state.hands[opp].length
@@ -266,6 +279,8 @@ function rollout(state: State, me: PlayerId): number {
       s = chooseField(s, cpuChooseField(s, 'normal'))
     } else if (s.phase.kind === 'koikoi') {
       s = decideKoikoi(s, cpuDecideKoikoi(s, 'normal'))
+    } else {
+      s = advance(s)
     }
   }
   if (s.phase.kind !== 'roundEnd') return 0
