@@ -38,6 +38,11 @@ const works = [
     description: '盤面サイズを 3x3〜15x15 で選べる、CPU 対戦のリバーシ',
   },
   {
+    name: 'SHOGI',
+    href: '/shogi',
+    description: 'CPU と対局できる将棋。難易度は弱い・普通・強いの3段階',
+  },
+  {
     name: 'NOW PLAYING',
     href: '/now-playing',
     description: '聴いている曲を判別して、曲名をクリップボードにコピーする',
