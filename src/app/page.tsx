@@ -31,6 +31,19 @@ const skills = [
   },
 ]
 
+const works = [
+  {
+    name: 'REVERSI',
+    href: '/reversi',
+    description: '盤面サイズを 3x3〜15x15 で選べる、CPU 対戦のリバーシ',
+  },
+  {
+    name: 'NOW PLAYING',
+    href: '/now-playing',
+    description: '聴いている曲を判別して、曲名をクリップボードにコピーする',
+  },
+]
+
 export default function Portfolio() {
   return (
     <>
@@ -127,15 +140,28 @@ export default function Portfolio() {
         </div>
       </section>
 
-      <div style={{ fontSize: '7px' }}>
-        <Link href="/now-playing" className="text-green-700 hover:text-green-400">
-          {'> NOW PLAYING'}
-        </Link>
-        {'　'}
-        <Link href="/reversi" className="text-green-700 hover:text-green-400">
-          {'> REVERSI'}
-        </Link>
-      </div>
+      {/* WORKS */}
+      <section className="pixel-panel">
+        <h2 className="section-title text-center">
+          ▶ 作ったもの
+        </h2>
+        <ul className="space-y-4">
+          {works.map((work) => (
+            <li key={work.href}>
+              <Link
+                href={work.href}
+                className="text-yellow-400 hover:text-yellow-200"
+                style={{ fontSize: '9px', textShadow: '0 0 6px #fbbf24' }}
+              >
+                {`>> ${work.name} <<`}
+              </Link>
+              <div className="text-green-600 mt-1" style={{ fontSize: '8px' }}>
+                {work.description}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {/* Footer ticker */}
       {/* <div className="pixel-panel py-2">
