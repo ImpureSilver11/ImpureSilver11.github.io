@@ -38,9 +38,14 @@ const works = [
     description: '盤面サイズを 3x3〜15x15 で選べる、CPU 対戦のリバーシ',
   },
   {
-    name: 'SHOGI',
+    name: '将棋',
     href: '/shogi',
     description: 'CPU と対局できる将棋。難易度は弱い・普通・強いの3段階',
+  },
+  {
+    name: 'こいこい',
+    href: '/koikoi',
+    description: 'CPU と12か月戦う花札のこいこい。難易度は弱い・普通・強いの3段階',
   },
   {
     name: 'NOW PLAYING',

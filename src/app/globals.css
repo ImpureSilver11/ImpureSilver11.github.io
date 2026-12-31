@@ -152,3 +152,113 @@ body::before {
   margin-bottom: 12px;
   font-size: 11px;
 }
+
+/* ------------------------------------------------------------------
+   和風ページ（将棋・こいこい）
+   .wa-page を含むページだけ、サイト共通のサイバー演出を消す
+   ------------------------------------------------------------------ */
+body:has(.wa-page) {
+  background-color: #efe6d2 !important;
+  color: #2b2118 !important;
+  background-image: radial-gradient(rgba(120, 90, 50, 0.07) 1px, transparent 1px);
+  background-size: 7px 7px;
+}
+
+body:has(.wa-page)::before {
+  display: none;
+}
+
+body:has(.wa-page) header {
+  background-color: #2b2118 !important;
+  border-bottom: 3px solid #b7282e !important;
+}
+
+body:has(.wa-page) header a {
+  color: #efe6d2 !important;
+  text-shadow: none !important;
+}
+
+.wa-page {
+  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'Noto Serif JP', serif;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #2b2118;
+}
+
+.wa-panel {
+  background-color: #faf6ec;
+  border: 1px solid #c9b38a;
+  box-shadow: 0 1px 0 #fff inset, 0 2px 6px rgba(60, 40, 20, 0.12);
+  padding: 1rem 1.25rem;
+}
+
+.wa-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  margin-bottom: 0.75rem;
+}
+
+.wa-title::before {
+  content: '';
+  width: 6px;
+  height: 1.3em;
+  background-color: #b7282e;
+}
+
+.wa-subtitle {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  border-bottom: 1px solid #c9b38a;
+  padding-bottom: 0.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.wa-btn {
+  border: 1px solid #2b2118;
+  background-color: #faf6ec;
+  color: #2b2118;
+  padding: 0.3rem 1rem;
+  letter-spacing: 0.1em;
+  transition: background-color 0.15s;
+}
+
+.wa-btn:hover:not(:disabled) {
+  background-color: #efe6d2;
+}
+
+.wa-btn:disabled {
+  opacity: 0.4;
+}
+
+.wa-btn-primary {
+  border: 1px solid #8e1b1b;
+  background-color: #b7282e;
+  color: #fff8ee;
+  padding: 0.3rem 1rem;
+  letter-spacing: 0.1em;
+  transition: background-color 0.15s;
+}
+
+.wa-btn-primary:hover {
+  background-color: #9b2026;
+}
+
+.wa-select {
+  border: 1px solid #8a7350;
+  background-color: #fffdf7;
+  color: #2b2118;
+  padding: 0.15rem 0.4rem;
+}
+
+.wa-muted {
+  color: #7a6548;
+}
+
+.wa-accent {
+  color: #b7282e;
+}

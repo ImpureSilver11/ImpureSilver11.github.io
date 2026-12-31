@@ -274,6 +274,13 @@ export const PIECE_KANJI: Record<number, string> = {
   [TO]: 'と', [NY]: '杏', [NK]: '圭', [NG]: '全', [UM]: '馬', [RY]: '龍',
 }
 
+/** 盤上の駒の表示。王将は先手を「玉」、後手を「王」と書き分ける */
+export function pieceKanji(piece: number): string {
+  const t = typeOf(piece)
+  if (t === OU) return piece > 0 ? '玉' : '王'
+  return PIECE_KANJI[t]
+}
+
 const KANJI_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九']
 const ZEN_NUM = ['１', '２', '３', '４', '５', '６', '７', '８', '９']
 
@@ -291,5 +298,5 @@ export function moveToText(pos: Position, m: Move, prevTo: number | null): strin
   let suffix = ''
   if (m.promote) suffix = '成'
   else if (canPromote(t) && (inZone(fromRow, pos.turn) || inZone(row, pos.turn))) suffix = '不成'
-  return `${mark}${sq}${PIECE_KANJI[t]}${suffix}`
+  return `${mark}${sq}${pieceKanji(pos.board[m.from])}${suffix}`
 }
