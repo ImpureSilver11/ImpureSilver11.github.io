@@ -2,22 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Level } from '@/lib/shogi/ai'
+import { Koma, ShogiBoard } from './Board'
+import PositionEditor from './PositionEditor'
 import {
   GOTE,
   HAND_TYPES,
-  OU,
   PIECE_KANJI,
-  pieceKanji,
   SENTE,
   applyMove,
-  fileLabel,
   handOf,
   inCheck,
   initialPosition,
   legalMoves,
   moveToText,
   positionKey,
-  rankLabel,
   type Move,
   type Position,
   type Side,
@@ -40,8 +38,8 @@ type Game = {
 const LEVEL_LABELS: Record<Level, string> = { easy: '弱い', normal: '普通', hard: '強い' }
 const sideName = (s: Side) => (s === SENTE ? '先手' : '後手')
 
-function newGame(): Game {
-  const pos = initialPosition()
+function newGame(start: Position): Game {
+  const pos = start
   return { pos, keys: [positionKey(pos)], checks: [], kifu: [], lastMove: null, result: null }
 }
 
@@ -88,7 +86,10 @@ function play(game: Game, m: Move): Game {
 
 export default function ShogiGame() {
   const [settings, setSettings] = useState<Settings>({ level: 'normal', human: SENTE })
-  const [game, setGame] = useState<Game>(newGame)
+  // 対局の開始局面（局面編集で変えられる）
+  const [startPos, setStartPos] = useState<Position>(initialPosition)
+  const [game, setGame] = useState<Game>(() => newGame(startPos))
+  const [editing, setEditing] = useState(false)
   const [selected, setSelected] = useState<Selection>(null)
   const [promoChoice, setPromoChoice] = useState<{ from: number; to: number } | null>(null)
   const workerRef = useRef<Worker | null>(null)
@@ -103,18 +104,24 @@ export default function ShogiGame() {
     return () => worker.terminate()
   }, [])
 
-  const restart = useCallback((s: Settings) => {
+  const restart = useCallback((s: Settings, start: Position) => {
     requestId.current++
     setSettings(s)
-    setGame(newGame())
+    setGame(newGame(start))
     setSelected(null)
     setPromoChoice(null)
   }, [])
 
+  const startFromEdited = (p: Position) => {
+    setStartPos(p)
+    setEditing(false)
+    restart(settings, p)
+  }
+
   // CPU の手番
   useEffect(() => {
     const worker = workerRef.current
-    if (!worker || game.result || pos.turn !== cpu) return
+    if (!worker || editing || game.result || pos.turn !== cpu) return
     const id = ++requestId.current
     const onMessage = (e: MessageEvent<{ id: number; move: Move | null }>) => {
       if (e.data.id !== id || !e.data.move) return
@@ -127,7 +134,7 @@ export default function ShogiGame() {
       clearTimeout(timer)
       worker.removeEventListener('message', onMessage)
     }
-  }, [pos, cpu, game.result, settings.level])
+  }, [pos, cpu, game.result, settings.level, editing])
 
   const humanTurn = !game.result && pos.turn === settings.human
   const moves = useMemo(() => (humanTurn ? legalMoves(pos) : []), [pos, humanTurn])
@@ -185,10 +192,6 @@ export default function ShogiGame() {
     setGame((g) => ({ ...g, result: `${sideName(settings.human)}の投了で${sideName(cpu)}の勝ち` }))
   }
 
-  // 後手を持ったときは盤を 180 度回して表示する
-  const flipped = settings.human === GOTE
-  const displayOrder = Array.from({ length: 81 }, (_, i) => (flipped ? 80 - i : i))
-
   let status: string
   if (game.result) status = game.result
   else if (pos.turn === settings.human) status = inCheck(pos) ? 'あなたの番（王手）' : 'あなたの番'
@@ -245,12 +248,6 @@ export default function ShogiGame() {
     )
   }
 
-  const fileHeaders = Array.from({ length: 9 }, (_, i) => (flipped ? 8 - i : i))
-  const rankHeaders = Array.from({ length: 9 }, (_, i) => (flipped ? 8 - i : i))
-  // 星（3段目・6段目と3筋・6筋の交点）。表示上の位置で決まり、盤を回しても同じ
-  const starCells = new Set([2 * 9 + 2, 2 * 9 + 5, 5 * 9 + 2, 5 * 9 + 5])
-  const lineColor = 'rgba(55, 35, 15, 0.85)'
-
   return (
     <div className="wa-page space-y-5">
       <section className="wa-panel">
@@ -261,7 +258,7 @@ export default function ShogiGame() {
             <select
               className="wa-select"
               value={settings.level}
-              onChange={(e) => restart({ ...settings, level: e.target.value as Level })}
+              onChange={(e) => restart({ ...settings, level: e.target.value as Level }, startPos)}
             >
               {(Object.keys(LEVEL_LABELS) as Level[]).map((l) => (
                 <option key={l} value={l}>
@@ -275,23 +272,32 @@ export default function ShogiGame() {
             <select
               className="wa-select"
               value={settings.human}
-              onChange={(e) => restart({ ...settings, human: Number(e.target.value) as Side })}
+              onChange={(e) => restart({ ...settings, human: Number(e.target.value) as Side }, startPos)}
             >
               <option value={SENTE}>先手（▲）</option>
               <option value={GOTE}>後手（△）</option>
             </select>
           </label>
-          <div className="flex gap-2 ml-auto">
-            <button type="button" onClick={() => restart(settings)} className="wa-btn-primary">
+          <div className="flex flex-wrap gap-2 ml-auto">
+            <button type="button" onClick={() => restart(settings, startPos)} className="wa-btn-primary" disabled={editing}>
               新しく指す
             </button>
-            <button type="button" onClick={resign} disabled={!!game.result} className="wa-btn">
+            <button type="button" onClick={resign} disabled={editing || !!game.result} className="wa-btn">
               投了
+            </button>
+            <button type="button" onClick={() => setEditing(true)} disabled={editing} className="wa-btn">
+              局面を編集
             </button>
           </div>
         </div>
       </section>
 
+      {editing && (
+        <PositionEditor initial={game.pos} viewer={settings.human} onStart={startFromEdited} onCancel={() => setEditing(false)} />
+      )}
+
+      {!editing && (
+      <>
       <section className="wa-panel space-y-3">
         <div className="flex justify-between items-baseline gap-2">
           <span className="wa-muted">{game.kifu.length > 0 ? `${game.kifu.length}手目　${game.kifu[game.kifu.length - 1]}` : '対局開始'}</span>
@@ -300,86 +306,14 @@ export default function ShogiGame() {
 
         {renderHand(cpu)}
 
-        <div className="mx-auto w-full" style={{ maxWidth: '500px' }}>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(9, minmax(0, 1fr)) 1.4rem', marginLeft: '10px' }}>
-            {fileHeaders.map((c) => (
-              <div key={c} className="text-center wa-muted" style={{ fontSize: '12px' }}>
-                {fileLabel(c)}
-              </div>
-            ))}
-            <div />
-          </div>
-          <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 1.4rem' }}>
-            <div
-              style={{
-                padding: '10px',
-                background: 'linear-gradient(135deg, #ecc983 0%, #e0b467 50%, #d6a656 100%)',
-                border: '3px solid #7a4f24',
-                boxShadow: '0 4px 10px rgba(60, 40, 20, 0.35)',
-              }}
-            >
-              <div
-                className="grid"
-                style={{
-                  gridTemplateColumns: 'repeat(9, minmax(0, 1fr))',
-                  borderTop: `1px solid ${lineColor}`,
-                  borderLeft: `1px solid ${lineColor}`,
-                }}
-              >
-                {displayOrder.map((sq, displayIndex) => {
-                  const piece = pos.board[sq]
-                  const isTarget = targets.has(sq)
-                  const isSelected = selected !== null && 'from' in selected && selected.from === sq
-                  const isLast = game.lastMove?.to === sq
-                  const upright = piece !== 0 && Math.sign(piece) === settings.human
-                  const type = Math.abs(piece)
-                  return (
-                    <button
-                      key={sq}
-                      type="button"
-                      onClick={() => onSquare(sq)}
-                      aria-label={`${fileLabel(sq % 9)}${rankLabel(Math.floor(sq / 9))}`}
-                      className="relative flex items-center justify-center"
-                      style={{
-                        aspectRatio: '1 / 1.08',
-                        borderRight: `1px solid ${lineColor}`,
-                        borderBottom: `1px solid ${lineColor}`,
-                        backgroundColor: isSelected
-                          ? 'rgba(183, 40, 46, 0.25)'
-                          : isLast
-                            ? 'rgba(255, 248, 220, 0.55)'
-                            : 'transparent',
-                      }}
-                    >
-                      {piece !== 0 && (
-                        <Koma text={pieceKanji(piece)} promoted={type > OU} upright={upright} fontSize="clamp(13px, 3.4vw, 22px)" />
-                      )}
-                      {isTarget && (
-                        <span
-                          className="absolute rounded-full"
-                          style={{ width: '24%', height: '22%', backgroundColor: '#b7282e', opacity: 0.55 }}
-                        />
-                      )}
-                      {starCells.has(displayIndex) && (
-                        <span
-                          className="absolute rounded-full"
-                          style={{ width: '5px', height: '5px', right: '-3px', bottom: '-3px', backgroundColor: '#37230f', zIndex: 1 }}
-                        />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="grid" style={{ gridTemplateRows: 'repeat(9, minmax(0, 1fr))', paddingTop: '13px', paddingBottom: '13px' }}>
-              {rankHeaders.map((r) => (
-                <div key={r} className="flex items-center justify-center wa-muted" style={{ fontSize: '12px' }}>
-                  {rankLabel(r)}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <ShogiBoard
+          board={pos.board}
+          viewer={settings.human}
+          onSquare={onSquare}
+          selected={selected !== null && 'from' in selected ? selected.from : null}
+          lastTo={game.lastMove?.to ?? null}
+          targets={targets}
+        />
 
         {promoChoice && (
           <div className="flex items-center justify-center gap-3 py-2 border-y" style={{ borderColor: '#c9b38a' }}>
@@ -413,46 +347,19 @@ export default function ShogiGame() {
           </ol>
         )}
       </section>
+      </>
+      )}
 
       <section className="wa-panel wa-muted" style={{ fontSize: '12px' }}>
         <ul className="list-disc pl-5 space-y-1">
           <li>動かしたい駒か持ち駒を選ぶと、朱色の点のマスに指せます</li>
           <li>二歩、打ち歩詰め、行き所のない駒、王手の放置は指せないようにしてあります</li>
           <li>同じ局面が4回出たら千日手で引き分けです。王手をかけ続けての千日手は、かけた側の負けになります</li>
-          <li>設定を変えると最初からやり直しになります</li>
+          <li>設定を変えると、開始局面から指し直しになります</li>
+          <li>「局面を編集」で駒を自由に並べて、その局面から対局できます。編集は今の盤面から始まります</li>
         </ul>
       </section>
     </div>
   )
 }
 
-/** 木の駒。五角形に切り抜き、相手の駒は逆さに表示する */
-function Koma({ text, promoted = false, upright, fontSize }: { text: string; promoted?: boolean; upright: boolean; fontSize: string }) {
-  return (
-    <span
-      className="flex"
-      style={{
-        width: '84%',
-        height: '90%',
-        filter: 'drop-shadow(0 1px 1.5px rgba(40, 25, 10, 0.55))',
-        transform: upright ? undefined : 'rotate(180deg)',
-      }}
-    >
-      <span
-        className="flex flex-1 items-center justify-center"
-        style={{
-          clipPath: 'polygon(50% 0, 85% 15%, 100% 100%, 0 100%, 15% 15%)',
-          background: 'linear-gradient(165deg, #fbecc4 0%, #efd398 55%, #dfb873 100%)',
-          color: promoted ? '#b7282e' : '#1a1410',
-          fontFamily: "'Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'Noto Serif JP', serif",
-          fontWeight: 700,
-          fontSize,
-          lineHeight: 1,
-          paddingTop: '16%',
-        }}
-      >
-        {text}
-      </span>
-    </span>
-  )
-}

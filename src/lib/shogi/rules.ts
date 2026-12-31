@@ -300,3 +300,64 @@ export function moveToText(pos: Position, m: Move, prevTo: number | null): strin
   else if (canPromote(t) && (inZone(fromRow, pos.turn) || inZone(row, pos.turn))) suffix = '不成'
   return `${mark}${sq}${pieceKanji(pos.board[m.from])}${suffix}`
 }
+
+// ---------------------------------------------------------------------------
+// 局面編集
+
+export function emptyPosition(): Position {
+  return { board: new Int8Array(81), hands: [new Int8Array(8), new Int8Array(8)], turn: SENTE }
+}
+
+const sideLabel = (s: Side) => (s === SENTE ? '先手' : '後手')
+
+/** 局面編集で駒を置ける場所。先手は七〜九段目、後手は一〜三段目だけ */
+export function canPlaceInEditor(sq: number, s: Side): boolean {
+  const row = Math.floor(sq / 9)
+  return s === SENTE ? row >= 6 : row <= 2
+}
+const squareLabel = (sq: number) => fileLabel(sq % 9) + rankLabel(Math.floor(sq / 9))
+
+/** 盤上と持ち駒の駒の枚数（成駒は元の駒に含める） */
+export function pieceCounts(pos: Position): { counts: number[]; kings: [number, number] } {
+  const counts = new Array(9).fill(0)
+  const kings: [number, number] = [0, 0]
+  for (let i = 0; i < 81; i++) {
+    const p = pos.board[i]
+    if (p === 0) continue
+    const t = typeOf(p)
+    if (t === OU) kings[handIndex(sideOf(p))]++
+    else counts[t > OU ? t - PROMOTE : t]++
+  }
+  for (const hand of pos.hands) for (const t of HAND_TYPES) counts[t] += hand[t]
+  return { counts, kings }
+}
+
+/** 対局を始められない局面なら、その理由を返す（空配列なら問題なし） */
+export function validatePosition(pos: Position): string[] {
+  const errors: string[] = []
+  const { board } = pos
+  const { kings } = pieceCounts(pos)
+  if (kings[0] !== 1) errors.push(`先手の玉は1枚にしてください（いま${kings[0]}枚）`)
+  if (kings[1] !== 1) errors.push(`後手の王は1枚にしてください（いま${kings[1]}枚）`)
+  for (let sq = 0; sq < 81; sq++) {
+    const p = board[sq]
+    if (p !== 0 && !canPlaceInEditor(sq, sideOf(p))) {
+      const range = sideOf(p) === SENTE ? '七〜九段目' : '一〜三段目'
+      errors.push(`${sideLabel(sideOf(p))}の${pieceKanji(p)}（${squareLabel(sq)}）は置けない場所にあります。${sideLabel(sideOf(p))}の駒は${range}に置いてください`)
+    } else if (p !== 0 && isDeadSquare(typeOf(p), Math.floor(sq / 9), sideOf(p))) {
+      errors.push(`${sideLabel(sideOf(p))}の${PIECE_KANJI[typeOf(p)]}（${squareLabel(sq)}）はそれ以上動けない場所にあります`)
+    }
+  }
+  for (const s of [SENTE, GOTE] as Side[]) {
+    for (let c = 0; c < 9; c++) {
+      let n = 0
+      for (let r = 0; r < 9; r++) if (board[r * 9 + c] === FU * s) n++
+      if (n > 1) errors.push(`${sideLabel(s)}の歩が${fileLabel(c)}筋に${n}枚あります（二歩）`)
+    }
+  }
+  if (errors.length > 0) return errors
+  const waiting = -pos.turn as Side
+  if (inCheck(pos, waiting)) errors.push(`手番でない${sideLabel(waiting)}の${waiting === SENTE ? '玉' : '王'}が王手されています`)
+  else if (legalMoves(pos).length === 0) errors.push(`手番の${sideLabel(pos.turn)}はすでに詰んでいます`)
+  return errors
+}
