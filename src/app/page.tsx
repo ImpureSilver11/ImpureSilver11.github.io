@@ -131,6 +131,10 @@ export default function Portfolio() {
         <Link href="/now-playing" className="text-green-700 hover:text-green-400">
           {'> NOW PLAYING'}
         </Link>
+        {'　'}
+        <Link href="/reversi" className="text-green-700 hover:text-green-400">
+          {'> REVERSI'}
+        </Link>
       </div>
 
       {/* Footer ticker */}
